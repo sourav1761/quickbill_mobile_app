@@ -6,7 +6,7 @@ import AppNavigator from './src/navigation/AppNavigator';
 function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="dark-content" />
       <AppNavigator />
     </SafeAreaProvider>
   );
