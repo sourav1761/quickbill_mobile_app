@@ -2,6 +2,7 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { NavigationContainer } from '@react-navigation/native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 
 import HomeScreen from '../screens/HomeScreen';
 import NewBillScreen from '../screens/NewBillScreen';
@@ -13,10 +14,12 @@ import BillPreviewScreen from '../screens/BillPreviewScreen';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
+type TabIconProps = { focused: boolean; color: string; size: number };
+
 function MainTabs() {
   return (
     <Tab.Navigator
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: '#007AFF',
         tabBarInactiveTintColor: '#8E8E93',
@@ -31,7 +34,24 @@ function MainTabs() {
           fontSize: 11,
           fontWeight: '600',
         },
-      }}
+        tabBarIcon: ({ focused, color, size }: TabIconProps) => {
+          const icons: Record<string, [string, string]> = {
+            Home: ['home', 'home-outline'],
+            'New Bill': ['add-circle', 'add-circle-outline'],
+            History: ['receipt', 'receipt-outline'],
+            Products: ['cube', 'cube-outline'],
+            Settings: ['settings', 'settings-outline'],
+          };
+          const [activeIcon, inactiveIcon] = icons[route.name] ?? ['ellipse', 'ellipse-outline'];
+          return (
+            <Ionicons
+              name={focused ? activeIcon : inactiveIcon}
+              size={size}
+              color={color}
+            />
+          );
+        },
+      })}
     >
       <Tab.Screen name="Home" component={HomeScreen} />
       <Tab.Screen name="New Bill" component={NewBillScreen} />
