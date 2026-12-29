@@ -21,6 +21,7 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -58,6 +59,8 @@ import type { Product, BillItem } from '../api'
 import { enqueueBill, flushBillQueue, getPendingCount } from '../services/billQueue'
 import { loadShopSettings } from './SettingsScreen'
 import type { ShopSettings } from './SettingsScreen'
+import { loadDesigns, saveDesigns, loadActiveDesignId, saveActiveDesignId } from '../services/billDesigns'
+import type { BillDesign } from '../services/billDesigns'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -172,8 +175,15 @@ export default function NewBillScreen() {
   const [btWarningVisible, setBtWarningVisible] = useState(false)
   const [btWarnDismissed, setBtWarnDismissed] = useState(false)
 
-  // Shop settings (loaded from AsyncStorage — reflects whatever user saved in Settings)
-  const [shopSettings, setShopSettings] = useState<ShopSettings | null>(null)
+  // Bill designs — 3 saved designs + which one is active
+  const [designs, setDesigns] = useState<BillDesign[]>([])
+  const [activeDesignId, setActiveDesignId] = useState<string>('design_1')
+  const [designModalVisible, setDesignModalVisible] = useState(false)
+  const [editingDesign, setEditingDesign] = useState<BillDesign | null>(null)
+
+  // Derived: the currently selected design's settings
+  const shopSettings: ShopSettings | null =
+    designs.find(d => d.id === activeDesignId)?.settings ?? designs[0]?.settings ?? null
 
   // ─── Computed totals ────────────────────────────────────────────────────────
 
@@ -228,7 +238,11 @@ export default function NewBillScreen() {
     loadProductsFast()
     loadLastBill()
     autoConnectPrinter()
-    loadShopSettings().then(s => setShopSettings(s))
+    // Load all 3 designs + active design id
+    Promise.all([loadDesigns(), loadActiveDesignId()]).then(([d, id]) => {
+      setDesigns(d)
+      setActiveDesignId(id)
+    })
     flushBillQueue()
       .then(async () => { setBackendOk(true); setPendingCount(await getPendingCount()) })
       .catch(() => {})
@@ -545,6 +559,33 @@ export default function NewBillScreen() {
     // lastSavedBill kept — used by Reprint
   }
 
+  // ─── Design helpers ────────────────────────────────────────────────────────
+
+  const selectDesign = async (id: string) => {
+    setActiveDesignId(id)
+    await saveActiveDesignId(id)
+  }
+
+  const openEditDesign = (design: BillDesign) => {
+    setEditingDesign({ ...design, settings: { ...design.settings } })
+    setDesignModalVisible(true)
+  }
+
+  const saveEditDesign = async () => {
+    if (!editingDesign) return
+    const updated = designs.map(d => d.id === editingDesign.id ? editingDesign : d)
+    setDesigns(updated)
+    await saveDesigns(updated)
+    // If we edited the active design, it's already reflected via derived shopSettings
+    setDesignModalVisible(false)
+    Toast.show({ type: 'success', text1: `✅ "${editingDesign.label}" saved`, text2: 'Bill will now use this design' })
+  }
+
+  const updateEditingDesign = (key: keyof ShopSettings, value: string | boolean) => {
+    if (!editingDesign) return
+    setEditingDesign(prev => prev ? { ...prev, settings: { ...prev.settings, [key]: value } } : prev)
+  }
+
   // ─── WhatsApp message builder ──────────────────────────────────────────────
 
   const buildWhatsAppMessage = (payload: BillPayload): string => {
@@ -720,10 +761,6 @@ export default function NewBillScreen() {
         const mrp = showMrp ? (Number(item.mrp || 0) * qty).toFixed(0) : ''
         const price = (Number(item.sellingPrice || 0) * qty).toFixed(0)
         builder.text(fmtRow(item.name || '', mrp, String(qty), price))
-        if (showDiscount && item.isCustom && item.mrp && item.sellingPrice) {
-          const disc = Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100)
-          if (disc > 0) builder.text(('Disc: ' + disc + '%').padStart(24))
-        }
         builder.text('--')
       }
 
@@ -1173,6 +1210,76 @@ export default function NewBillScreen() {
           </View>
         </View>
 
+        {/* ── DESIGN SELECTOR ── */}
+        <View style={styles.card}>
+          <View style={styles.cardTitleRow}>
+            <View style={styles.cardTitleLeft}>
+              <View style={[styles.cardTitleIcon, { backgroundColor: '#F3EEFF' }]}>
+                <Ionicons name="color-palette-outline" size={18} color="#AF52DE" />
+              </View>
+              <Text style={styles.cardTitle}>Bill Design</Text>
+            </View>
+            <Text style={styles.designHint}>Tap to select · Long press to edit</Text>
+          </View>
+
+          <View style={styles.designRow}>
+            {designs.map(design => {
+              const isActive = design.id === activeDesignId
+              return (
+                <TouchableOpacity
+                  key={design.id}
+                  style={[styles.designCard, isActive && styles.designCardActive]}
+                  onPress={() => selectDesign(design.id)}
+                  onLongPress={() => openEditDesign(design)}
+                  activeOpacity={0.75}
+                >
+                  {isActive && (
+                    <View style={styles.designActiveDot}>
+                      <Ionicons name="checkmark-circle" size={16} color="#007AFF" />
+                    </View>
+                  )}
+                  <View style={[styles.designIconBox, isActive && styles.designIconBoxActive]}>
+                    <Ionicons name="receipt-outline" size={20} color={isActive ? '#007AFF' : '#8E8E93'} />
+                  </View>
+                  <Text style={[styles.designLabel, isActive && styles.designLabelActive]} numberOfLines={1}>
+                    {design.label}
+                  </Text>
+                  <Text style={styles.designShopName} numberOfLines={1}>
+                    {design.settings.shopName || '—'}
+                  </Text>
+                  {design.settings.shopPhone ? (
+                    <Text style={styles.designPhone} numberOfLines={1}>
+                      {design.settings.shopPhone}
+                      {design.settings.shopPhone2 ? ' | ' + design.settings.shopPhone2 : ''}
+                    </Text>
+                  ) : null}
+                  <View style={styles.designTags}>
+                    {design.settings.showMrp && (
+                      <View style={styles.designTag}><Text style={styles.designTagText}>MRP</Text></View>
+                    )}
+                    {design.settings.showDiscount && (
+                      <View style={styles.designTag}><Text style={styles.designTagText}>Disc</Text></View>
+                    )}
+                  </View>
+                  <TouchableOpacity style={styles.designEditBtn} onPress={() => openEditDesign(design)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                    <Ionicons name="pencil-outline" size={13} color="#8E8E93" />
+                  </TouchableOpacity>
+                </TouchableOpacity>
+              )
+            })}
+          </View>
+
+          {designs.find(d => d.id === activeDesignId) && (
+            <View style={styles.activeDesignInfo}>
+              <Ionicons name="information-circle-outline" size={14} color="#007AFF" />
+              <Text style={styles.activeDesignInfoText}>
+                Printing with: <Text style={{ fontWeight: '700' }}>{designs.find(d => d.id === activeDesignId)?.label}</Text>
+                {' — '}{designs.find(d => d.id === activeDesignId)?.settings.shopName}
+              </Text>
+            </View>
+          )}
+        </View>
+
         {/* ── ACTIONS ── */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Finalise Bill</Text>
@@ -1276,6 +1383,113 @@ export default function NewBillScreen() {
 
         <View style={{ height: 24 }} />
       </ScrollView>
+
+      {/* ── DESIGN EDIT MODAL ── */}
+      <Modal visible={designModalVisible} animationType="slide" presentationStyle="pageSheet">
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#F2F2F7' }}>
+          <View style={styles.sheetHeader}>
+            <TouchableOpacity onPress={() => setDesignModalVisible(false)}>
+              <Text style={{ fontSize: 16, color: '#FF3B30', fontWeight: '500' }}>Cancel</Text>
+            </TouchableOpacity>
+            <Text style={styles.sheetTitle}>{editingDesign?.label || 'Edit Design'}</Text>
+            <TouchableOpacity onPress={saveEditDesign}>
+              <Text style={{ fontSize: 16, color: '#007AFF', fontWeight: '700' }}>Save</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 20 }} keyboardShouldPersistTaps="handled">
+
+            {/* Design label */}
+            <Text style={styles.designModalSection}>Design Name</Text>
+            <TextInput
+              style={styles.designModalInput}
+              value={editingDesign?.label || ''}
+              onChangeText={t => setEditingDesign(prev => prev ? { ...prev, label: t } : prev)}
+              placeholder="e.g. Main Bill, Gift Bill…"
+              placeholderTextColor="#C7C7CC"
+              maxLength={20}
+            />
+
+            {/* Shop info */}
+            <Text style={styles.designModalSection}>Shop Details</Text>
+            {([
+              { key: 'shopName',    label: 'Shop Name',      ph: 'RAJSHREE COLLECTION' },
+              { key: 'shopSubName', label: 'Sub Name/Brand', ph: 'JAY SHREE SETHJI' },
+              { key: 'shopAddress', label: 'Address',        ph: 'Main Road, City' },
+              { key: 'shopPhone',   label: 'Phone 1',        ph: '9926595595', kbType: 'phone-pad' },
+              { key: 'shopPhone2',  label: 'Phone 2 (opt.)', ph: 'Second number', kbType: 'phone-pad' },
+            ] as Array<{ key: keyof ShopSettings; label: string; ph: string; kbType?: string }>).map(f => (
+              <View key={f.key} style={styles.designModalFieldRow}>
+                <Text style={styles.designModalFieldLabel}>{f.label}</Text>
+                <TextInput
+                  style={styles.designModalInput}
+                  value={String(editingDesign?.settings[f.key] ?? '')}
+                  onChangeText={t => updateEditingDesign(f.key, t)}
+                  placeholder={f.ph}
+                  placeholderTextColor="#C7C7CC"
+                  keyboardType={(f.kbType as any) || 'default'}
+                  maxLength={f.key === 'shopPhone' || f.key === 'shopPhone2' ? 15 : 50}
+                  autoCapitalize="none"
+                />
+              </View>
+            ))}
+
+            {/* Footer lines */}
+            <Text style={styles.designModalSection}>Footer Lines</Text>
+            {([
+              { key: 'footerLine1', label: 'Footer Line 1', ph: "Kids Wear | Women's Wear" },
+              { key: 'footerLine2', label: 'Footer Line 2', ph: 'Jewellery | Perfumes' },
+              { key: 'footerLine3', label: 'Footer Line 3', ph: 'A Complete Family Store' },
+            ] as Array<{ key: keyof ShopSettings; label: string; ph: string }>).map(f => (
+              <View key={f.key} style={styles.designModalFieldRow}>
+                <Text style={styles.designModalFieldLabel}>{f.label}</Text>
+                <TextInput
+                  style={styles.designModalInput}
+                  value={String(editingDesign?.settings[f.key] ?? '')}
+                  onChangeText={t => updateEditingDesign(f.key, t)}
+                  placeholder={f.ph}
+                  placeholderTextColor="#C7C7CC"
+                  maxLength={50}
+                />
+              </View>
+            ))}
+
+            {/* Toggles */}
+            <Text style={styles.designModalSection}>Display Options</Text>
+            <View style={styles.designModalToggle}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.designModalToggleLabel}>Show MRP</Text>
+                <Text style={styles.designModalToggleSub}>Include MRP column in bill</Text>
+              </View>
+              <Switch
+                value={editingDesign?.settings.showMrp ?? true}
+                onValueChange={v => updateEditingDesign('showMrp', v)}
+                trackColor={{ false: '#D1D1D6', true: '#34C759' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            <View style={styles.designModalToggle}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.designModalToggleLabel}>Show Discount</Text>
+                <Text style={styles.designModalToggleSub}>Show savings line on bill</Text>
+              </View>
+              <Switch
+                value={editingDesign?.settings.showDiscount ?? true}
+                onValueChange={v => updateEditingDesign('showDiscount', v)}
+                trackColor={{ false: '#D1D1D6', true: '#34C759' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <TouchableOpacity style={[styles.addCustomBtn, { marginTop: 8 }]} onPress={saveEditDesign}>
+              <Ionicons name="save-outline" size={18} color="#fff" />
+              <Text style={styles.addCustomBtnText}>Save Design</Text>
+            </TouchableOpacity>
+
+            <View style={{ height: 40 }} />
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
 
       {/* ── PRINTER PICKER MODAL ── */}
       <Modal visible={printerModalVisible} animationType="slide" transparent>
@@ -1598,4 +1812,32 @@ const styles = StyleSheet.create({
   alertMessage: { color: '#8E8E93', fontSize: 14, textAlign: 'center', lineHeight: 22, marginBottom: 24 },
   alertBtn: { backgroundColor: '#FF9500', borderRadius: 14, paddingVertical: 13, width: '100%', alignItems: 'center' },
   alertBtnText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+
+  // Design selector
+  designHint: { fontSize: 11, color: '#8E8E93' },
+  designRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  designCard: { flex: 1, backgroundColor: '#F2F2F7', borderRadius: 14, padding: 10, alignItems: 'center', borderWidth: 2, borderColor: 'transparent', position: 'relative' },
+  designCardActive: { backgroundColor: '#EFF6FF', borderColor: '#007AFF' },
+  designActiveDot: { position: 'absolute', top: 6, right: 6 },
+  designIconBox: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  designIconBoxActive: { backgroundColor: '#E8F1FF' },
+  designLabel: { fontSize: 12, fontWeight: '700', color: '#8E8E93', marginBottom: 2, textAlign: 'center' },
+  designLabelActive: { color: '#007AFF' },
+  designShopName: { fontSize: 10, fontWeight: '600', color: '#1C1C1E', textAlign: 'center', marginBottom: 2 },
+  designPhone: { fontSize: 9, color: '#8E8E93', textAlign: 'center', marginBottom: 4 },
+  designTags: { flexDirection: 'row', gap: 4, flexWrap: 'wrap', justifyContent: 'center', marginBottom: 4 },
+  designTag: { backgroundColor: '#E8F1FF', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 2 },
+  designTagText: { fontSize: 9, color: '#007AFF', fontWeight: '700' },
+  designEditBtn: { marginTop: 2, padding: 4 },
+  activeDesignInfo: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, backgroundColor: '#EFF6FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8 },
+  activeDesignInfoText: { fontSize: 12, color: '#3A3A3C', flex: 1 },
+
+  // Design edit modal
+  designModalSection: { fontSize: 12, fontWeight: '700', color: '#8E8E93', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 10, marginTop: 16 },
+  designModalFieldRow: { marginBottom: 10 },
+  designModalFieldLabel: { fontSize: 11, color: '#6E6E73', fontWeight: '600', marginBottom: 4 },
+  designModalInput: { backgroundColor: '#FFFFFF', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: '#1C1C1E' },
+  designModalToggle: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 12, padding: 14, marginBottom: 10 },
+  designModalToggleLabel: { fontSize: 14, fontWeight: '600', color: '#1C1C1E' },
+  designModalToggleSub: { fontSize: 12, color: '#8E8E93', marginTop: 2 },
 })
