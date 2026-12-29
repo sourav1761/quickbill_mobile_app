@@ -39,6 +39,7 @@ export interface ShopSettings {
   shopSubName: string
   shopAddress: string
   shopPhone: string
+  shopPhone2: string
   footerLine1: string
   footerLine2: string
   footerLine3: string
@@ -52,6 +53,7 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   shopSubName: 'JAY SHREE SETHJI',
   shopAddress: 'Main Road Rangwasa',
   shopPhone: '9926595595',
+  shopPhone2: '',
   footerLine1: "Kids Wear | Women's Wear | Men's Wear",
   footerLine2: 'Imitation Jewellery | Perfumes | Sarees',
   footerLine3: 'A Complete Family Store',
@@ -260,6 +262,8 @@ export default function SettingsScreen() {
             <Field label="Address" value={settings.shopAddress} fieldKey="shopAddress" update={update}
               placeholder="Main Road, City" maxLength={60} />
             <Field label="Phone" value={settings.shopPhone} fieldKey="shopPhone" update={update}
+              placeholder="9999999999" keyboardType="phone-pad" maxLength={20} autoCapitalize="none" />
+            <Field label="Phone 2 (optional)" value={settings.shopPhone2} fieldKey="shopPhone2" update={update}
               placeholder="9999999999" keyboardType="phone-pad" maxLength={20} autoCapitalize="none" />
           </View>
 

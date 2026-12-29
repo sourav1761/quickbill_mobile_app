@@ -92,53 +92,85 @@ export default function BillPreviewScreen() {
   const totalQty = items.reduce((s, i) => s + Number(i.quantity || 1), 0)
 
   // ── WhatsApp message ───────────────────────────────────────────────────────
+  // Uses fixed 32-char lines rendered in WhatsApp's monospace block (``` ```)
+  // Every line is exactly padded to W chars so columns line up perfectly.
 
   const buildWhatsAppMessage = useCallback((s: ShopSettings): string => {
     const W = 32
-    const c = (str: string) => { const sub = str.substring(0, W); const pad = Math.floor((W - sub.length) / 2); return ' '.repeat(pad) + sub }
-    const lr = (l: string, v: string) => { const gap = W - l.length - v.length; return l + ' '.repeat(Math.max(1, gap)) + v }
-    const sep = '-'.repeat(W), sep2 = '='.repeat(W)
+    // centre a string in W chars
+    const centre = (str: string) => {
+      const t = str.substring(0, W)
+      const pad = Math.max(0, Math.floor((W - t.length) / 2))
+      return ' '.repeat(pad) + t
+    }
+    // left + right on same line, padded to exactly W chars
+    const lr = (left: string, right: string) => {
+      const gap = W - left.length - right.length
+      return left + ' '.repeat(Math.max(1, gap)) + right
+    }
+    const sep  = '-'.repeat(W)
+    const sep2 = '='.repeat(W)
     const date = formatDate(bill.createdAt)
     const time = formatTime(bill.createdAt)
 
-    const fmtRow = (name: string, mrp: string, qty: string, price: string) => {
-      const n = (name.length > 14 ? name.substring(0, 13) + '.' : name).padEnd(14)
-      return n + (s.showMrp ? mrp.padStart(6) : '') + qty.padStart(4) + price.padStart(7)
+    // Item rows — fixed columns inside W chars
+    // ITEM(16) | QTY(3) | RCP(7) = 26  (no MRP)
+    // ITEM(12) | MRP(6) | QTY(3) | RCP(7) = 28 (with MRP) — fits in 32 with spaces
+    const buildItemRow = (name: string, mrp: string, qty: string, rcp: string): string => {
+      if (s.showMrp) {
+        const n = name.length > 13 ? name.substring(0, 12) + '.' : name.padEnd(13)
+        return n + ' ' + mrp.padStart(5) + ' ' + qty.padStart(3) + ' ' + rcp.padStart(7)
+      } else {
+        const n = name.length > 18 ? name.substring(0, 17) + '.' : name.padEnd(18)
+        return n + ' ' + qty.padStart(3) + ' ' + rcp.padStart(8)
+      }
     }
 
-    const headerRow = s.showMrp ? fmtRow('ITEM', 'MRP', 'QTY', 'RCP') : fmtRow('ITEM', '', 'QTY', 'RCP')
+    const headerRow = buildItemRow('ITEM', 'MRP', 'QTY', 'PRICE')
     const itemLines = items.map(item => {
-      const qty = Number(item.quantity || 1)
-      const mrpTotal = (Number(item.mrp || 0) * qty).toFixed(0)
-      const rcpTotal = (Number(item.sellingPrice || 0) * qty).toFixed(0)
-      return fmtRow(item.name || '', '₹' + mrpTotal, String(qty), '₹' + rcpTotal)
+      const qty   = Number(item.quantity || 1)
+      const mrpV  = (Number(item.mrp || 0) * qty).toFixed(0)
+      const rcpV  = (Number(item.sellingPrice || 0) * qty).toFixed(0)
+      return buildItemRow(item.name || '', mrpV, String(qty), rcpV)
     }).join('\n')
 
-    const lines = [
+    const phoneLines: string[] = []
+    if (s.shopPhone && s.shopPhone2) {
+      phoneLines.push(centre(s.shopPhone + '  |  ' + s.shopPhone2))
+    } else if (s.shopPhone) {
+      phoneLines.push(centre('Ph: ' + s.shopPhone))
+    }
+
+    const rows: string[] = [
       sep2,
-      s.shopSubName ? c(s.shopSubName) : '',
-      c(s.shopName),
-      s.shopAddress ? c(s.shopAddress) : '',
-      s.shopPhone ? c('Ph: ' + s.shopPhone) : '',
+      s.shopSubName ? centre(s.shopSubName) : null,
+      centre(s.shopName),
+      s.shopAddress ? centre(s.shopAddress) : null,
+      ...phoneLines,
       sep2,
-      lr('Bill No.', bill.billNumber),
-      lr('Date', date),
-      lr('Time', time),
-      lr('Total Items', String(totalQty)),
-      sep, headerRow, sep,
+      lr('Bill No:', bill.billNumber),
+      lr('Date:', date),
+      lr('Time:', time),
+      lr('Items:', String(totalQty)),
+      sep,
+      headerRow,
+      sep,
       itemLines,
       sep,
       lr('Total MRP:', '₹' + subtotal.toFixed(0)),
-      s.showDiscount ? lr('Discount:', '₹' + discount.toFixed(0)) : '',
-      sep, lr('PAYABLE:', '₹' + total.toFixed(0)), sep2,
-      c('THANK YOU!'), c('Visit Again'), sep,
-      s.footerLine1 ? c(s.footerLine1) : '',
-      s.footerLine2 ? c(s.footerLine2) : '',
-      s.footerLine3 ? c(s.footerLine3) : '',
+      s.showDiscount && discount > 0 ? lr('Discount:', '-₹' + discount.toFixed(0)) : null,
       sep2,
-    ].filter(l => l !== '').join('\n')
+      lr('PAYABLE:', '₹' + total.toFixed(0)),
+      sep2,
+      centre('THANK YOU! Visit Again'),
+      sep,
+      s.footerLine1 ? centre(s.footerLine1) : null,
+      s.footerLine2 ? centre(s.footerLine2) : null,
+      s.footerLine3 ? centre(s.footerLine3) : null,
+      sep2,
+    ].filter((l): l is string => l !== null)
 
-    return '```\n' + lines + '\n```'
+    return '```\n' + rows.join('\n') + '\n```'
   }, [bill, items, subtotal, discount, total, totalQty])
 
   const openWhatsApp = () => {
@@ -210,7 +242,11 @@ export default function BillPreviewScreen() {
             <Text style={styles.receiptAddress}>{settings.shopAddress}</Text>
           ) : null}
           {settings.shopPhone ? (
-            <Text style={styles.receiptAddress}>Ph: {settings.shopPhone}</Text>
+            <Text style={styles.receiptAddress}>
+              {settings.shopPhone && settings.shopPhone2
+                ? settings.shopPhone + '  |  ' + settings.shopPhone2
+                : 'Ph: ' + settings.shopPhone}
+            </Text>
           ) : null}
 
           <DividerLine double />
@@ -389,6 +425,19 @@ export default function BillPreviewScreen() {
                 value={draftSettings.shopPhone}
                 onChangeText={t => setDraftSettings(d => ({ ...d, shopPhone: t }))}
                 placeholder="Phone number"
+                placeholderTextColor="#C7C7CC"
+                keyboardType="phone-pad"
+                maxLength={20}
+              />
+            </View>
+
+            <View style={styles.modalField}>
+              <Text style={styles.modalLabel}>Phone 2 (optional)</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={draftSettings.shopPhone2}
+                onChangeText={t => setDraftSettings(d => ({ ...d, shopPhone2: t }))}
+                placeholder="Second phone number"
                 placeholderTextColor="#C7C7CC"
                 keyboardType="phone-pad"
                 maxLength={20}

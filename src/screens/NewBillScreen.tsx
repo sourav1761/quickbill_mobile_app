@@ -56,6 +56,8 @@ import { DataScanner } from 'react-native-data-scanner'
 import { getProducts, getProductById, generateBillNumber } from '../api'
 import type { Product, BillItem } from '../api'
 import { enqueueBill, flushBillQueue, getPendingCount } from '../services/billQueue'
+import { loadShopSettings } from './SettingsScreen'
+import type { ShopSettings } from './SettingsScreen'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -170,6 +172,9 @@ export default function NewBillScreen() {
   const [btWarningVisible, setBtWarningVisible] = useState(false)
   const [btWarnDismissed, setBtWarnDismissed] = useState(false)
 
+  // Shop settings (loaded from AsyncStorage — reflects whatever user saved in Settings)
+  const [shopSettings, setShopSettings] = useState<ShopSettings | null>(null)
+
   // ─── Computed totals ────────────────────────────────────────────────────────
 
   const grandTotals = useMemo(() => {
@@ -223,6 +228,7 @@ export default function NewBillScreen() {
     loadProductsFast()
     loadLastBill()
     autoConnectPrinter()
+    loadShopSettings().then(s => setShopSettings(s))
     flushBillQueue()
       .then(async () => { setBackendOk(true); setPendingCount(await getPendingCount()) })
       .catch(() => {})
@@ -542,34 +548,87 @@ export default function NewBillScreen() {
   // ─── WhatsApp message builder ──────────────────────────────────────────────
 
   const buildWhatsAppMessage = (payload: BillPayload): string => {
+    // Always re-read latest settings so changes from Settings screen are reflected
+    const s = shopSettings
     const W = 32
-    const c = (s: string) => { const str = s.substring(0, W); const pad = Math.floor((W - str.length) / 2); return ' '.repeat(pad) + str }
-    const lr = (l: string, v: string) => { const gap = W - l.length - v.length; return l + ' '.repeat(Math.max(1, gap)) + v }
-    const fmtRow = (name: string, mrp: string, qty: string, price: string) => {
-      const n = (name.length > 15 ? name.substring(0, 14) + '.' : name).padEnd(15)
-      return n + mrp.padStart(6) + qty.padStart(4) + price.padStart(7)
+    const centre = (str: string) => {
+      const t = str.substring(0, W)
+      const pad = Math.max(0, Math.floor((W - t.length) / 2))
+      return ' '.repeat(pad) + t
     }
-    const sep = '-'.repeat(W), sep2 = '='.repeat(W)
-    const now = new Date()
+    const lr = (left: string, right: string) => {
+      const gap = W - left.length - right.length
+      return left + ' '.repeat(Math.max(1, gap)) + right
+    }
+    const buildItemRow = (name: string, mrp: string, qty: string, rcp: string): string => {
+      if (s?.showMrp !== false) {
+        const n = name.length > 13 ? name.substring(0, 12) + '.' : name.padEnd(13)
+        return n + ' ' + mrp.padStart(5) + ' ' + qty.padStart(3) + ' ' + rcp.padStart(7)
+      } else {
+        const n = name.length > 18 ? name.substring(0, 17) + '.' : name.padEnd(18)
+        return n + ' ' + qty.padStart(3) + ' ' + rcp.padStart(8)
+      }
+    }
+    const sep  = '-'.repeat(W)
+    const sep2 = '='.repeat(W)
+    const now  = new Date()
     const date = now.toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
     const time = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-    const billItems = payload.items || []
-    const totalItems = billItems.reduce((s, i) => s + Number(i.quantity || 1), 0)
-    const itemLines = billItems.map(i => {
+    const billItems  = payload.items || []
+    const totalItems = billItems.reduce((acc, i) => acc + Number(i.quantity || 1), 0)
+    const itemLines  = billItems.map(i => {
       const qty = Number(i.quantity || 1)
-      return fmtRow(i.name || '', '₹' + (Number(i.mrp || 0) * qty).toFixed(0), String(qty), '₹' + (Number(i.sellingPrice || 0) * qty).toFixed(0))
+      return buildItemRow(
+        i.name || '',
+        (Number(i.mrp || 0) * qty).toFixed(0),
+        String(qty),
+        (Number(i.sellingPrice || 0) * qty).toFixed(0),
+      )
     }).join('\n')
-    const lines = [
-      sep2, c('JAY SHREE SETHJI'), c('RAJSHREE COLLECTION'), c('Main Road Rangwasa'), c('Ph: 9926595595'), sep2,
-      lr('Bill No.', payload.billNumber), lr('Date', date), lr('Time', time), lr('Total Items', String(totalItems)),
-      sep, fmtRow('ITEM', 'MRP', 'QTY', 'RCP'), sep, itemLines, sep,
+
+    const shopName    = s?.shopName    || 'RAJSHREE COLLECTION'
+    const shopSubName = s?.shopSubName || 'JAY SHREE SETHJI'
+    const shopAddress = s?.shopAddress || 'Main Road Rangwasa'
+    const shopPhone   = s?.shopPhone   || '9926595595'
+    const shopPhone2  = s?.shopPhone2  || ''
+    const footer1     = s?.footerLine1 || "Kids Wear | Women's Wear | Men's Wear"
+    const footer2     = s?.footerLine2 || 'Imitation Jewellery | Perfumes | Sarees'
+    const footer3     = s?.footerLine3 || 'A Complete Family Store'
+    const showDiscount = s?.showDiscount !== false
+
+    const rows: (string | null)[] = [
+      sep2,
+      shopSubName ? centre(shopSubName) : null,
+      centre(shopName),
+      shopAddress ? centre(shopAddress) : null,
+      (shopPhone && shopPhone2)
+        ? centre(shopPhone + '  |  ' + shopPhone2)
+        : shopPhone ? centre('Ph: ' + shopPhone) : null,
+      sep2,
+      lr('Bill No:', payload.billNumber),
+      lr('Date:', date),
+      lr('Time:', time),
+      lr('Items:', String(totalItems)),
+      sep,
+      buildItemRow('ITEM', 'MRP', 'QTY', 'PRICE'),
+      sep,
+      itemLines,
+      sep,
       lr('Total MRP:', '₹' + Number(payload.subtotal || 0).toFixed(0)),
-      lr('Discount:', '₹' + Number(payload.discount || 0).toFixed(0)),
-      sep, lr('PAYABLE:', '₹' + Number(payload.total || 0).toFixed(0)), sep2,
-      c('THANK YOU!'), c('Visit Again'), sep,
-      c('Kids Wear | Womens Wear'), c('Mens Wear | Sarees | Suits'), c('Jewellery | Perfumes'), sep2,
-    ].join('\n')
-    return '```\n' + lines + '\n```'
+      showDiscount && Number(payload.discount) > 0
+        ? lr('Discount:', '-₹' + Number(payload.discount || 0).toFixed(0))
+        : null,
+      sep2,
+      lr('PAYABLE:', '₹' + Number(payload.total || 0).toFixed(0)),
+      sep2,
+      centre('THANK YOU! Visit Again'),
+      sep,
+      footer1 ? centre(footer1) : null,
+      footer2 ? centre(footer2) : null,
+      footer3 ? centre(footer3) : null,
+      sep2,
+    ]
+    return '```\n' + rows.filter(Boolean).join('\n') + '\n```'
   }
 
   const openWhatsApp = (phone: string, payload: BillPayload) => {
@@ -618,14 +677,30 @@ export default function NewBillScreen() {
 
       const builder = new ReceiptBuilder({ paperWidth: 80 })
 
-      // ── HEADER ──
-      // Reduced size: shop sub-name normal+bold, main name slightly larger via bold only
+      // ── HEADER — from ShopSettings ──
+      const s = shopSettings
+      const shopName    = s?.shopName    || 'RAJSHREE COLLECTION'
+      const shopSubName = s?.shopSubName || 'JAY SHREE SETHJI'
+      const shopAddress = s?.shopAddress || 'Main Road Rangwasa'
+      const shopPhone   = s?.shopPhone   || '9926595595'
+      const shopPhone2  = s?.shopPhone2  || ''
+      const footer1     = s?.footerLine1 || "Kids Wear | Women's Wear | Men's Wear"
+      const footer2     = s?.footerLine2 || 'Imitation Jewellery | Perfumes | Sarees'
+      const footer3     = s?.footerLine3 || 'A Complete Family Store'
+      const showMrp     = s?.showMrp !== false
+      const showDiscount = s?.showDiscount !== false
+
+      if (shopSubName) builder.text(shopSubName, { align: 'center', bold: true })
       builder
-        .text('JAY SHREE SETHJI', { align: 'center', bold: true })
-        .text('RAJSHREE COLLECTION', { align: 'center', size: 'large', bold: false })
-        .text('Main Road Rangwasa', { align: 'center' })
-        .text('Phone: 9926595595', { align: 'center' })
-        .divider()
+        .text(shopName, { align: 'center', size: 'large', bold: true })
+        .text(shopAddress, { align: 'center' })
+      if (shopPhone && shopPhone2) {
+        // Both numbers on one line: "9926595595  |  9876543210"
+        builder.text(shopPhone + '  |  ' + shopPhone2, { align: 'center' })
+      } else if (shopPhone) {
+        builder.text('Phone: ' + shopPhone, { align: 'center' })
+      }
+      builder.divider()
 
       // ── BILL INFO ──
       // 80mm = 48 chars per line; left col 24, right col 24
@@ -636,41 +711,44 @@ export default function NewBillScreen() {
 
       // ── COLUMN HEADERS ──
       builder
-        .text(fmtRow('ITEM', 'MRP', 'QTY', 'RCP'), { bold: true })
+        .text(fmtRow('ITEM', showMrp ? 'MRP' : '', 'QTY', 'RCP'), { bold: true })
         .divider()
 
       // ── ITEMS ──
       for (const item of billItems) {
         const qty = Number(item.quantity || 1)
-        const mrp = (Number(item.mrp || 0) * qty).toFixed(0)
+        const mrp = showMrp ? (Number(item.mrp || 0) * qty).toFixed(0) : ''
         const price = (Number(item.sellingPrice || 0) * qty).toFixed(0)
         builder.text(fmtRow(item.name || '', mrp, String(qty), price))
-        if (item.isCustom && item.mrp && item.sellingPrice) {
+        if (showDiscount && item.isCustom && item.mrp && item.sellingPrice) {
           const disc = Math.round(((item.mrp - item.sellingPrice) / item.mrp) * 100)
           if (disc > 0) builder.text(('Disc: ' + disc + '%').padStart(24))
         }
         builder.text('--')
       }
 
-      // ── TOTALS ── (48-char lines for 80mm paper)
+      // ── TOTALS ──
       builder
         .divider({ char: '=' })
-        .text('Total:'.padEnd(36) + Number(bill.subtotal || 0).toFixed(2).padStart(12))
-        .text('Discount:'.padEnd(36) + Number(bill.discount || 0).toFixed(2).padStart(12))
+        .text('Total MRP:'.padEnd(36) + Number(bill.subtotal || 0).toFixed(2).padStart(12))
+      if (showDiscount) {
+        builder.text('Discount:'.padEnd(36) + Number(bill.discount || 0).toFixed(2).padStart(12))
+      }
+      builder
         .divider({ char: '=' })
         .text('PAYABLE:'.padEnd(24) + Number(bill.total || 0).toFixed(2).padStart(24), { bold: true })
         .divider({ char: '=' })
 
-      // ── FOOTER ──
+      // ── FOOTER — from ShopSettings ──
       builder
         .text('THANK YOU!', { align: 'center', bold: true })
         .text('Visit Again', { align: 'center' })
         .divider()
-        .text("Kids Wear || Women's Wear || Men's Wear", { align: 'center' })
-        .text('Imitation Jewellery || Perfumes || Sunglasses', { align: 'center' })
-        .text('Newborn Baby Items || Sarees || Suits', { align: 'center' })
+      if (footer1) builder.text(footer1, { align: 'center' })
+      if (footer2) builder.text(footer2, { align: 'center' })
+      if (footer3) builder.text(footer3, { align: 'center' })
+      builder
         .divider()
-        .text('A Complete Family Store', { align: 'center' })
         .spacer(6)
         .cut()
 

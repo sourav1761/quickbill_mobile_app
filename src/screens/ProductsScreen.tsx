@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -49,6 +50,7 @@ export default function ProductsScreen() {
   const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<SortKey>('name')
+  const [activeCategory, setActiveCategory] = useState<string>('All')
 
   const loadData = useCallback(async () => {
     try {
@@ -66,10 +68,16 @@ export default function ProductsScreen() {
 
   const onRefresh = () => { setRefreshing(true); loadData() }
 
-  // ── filter + sort ──────────────────────────────────────────────────────────
+  // ── categories + filter + sort ─────────────────────────────────────────────
+
+  const categories = ['All', ...Array.from(new Set(products.map(p => p.category || 'Other').filter(Boolean))).sort()]
 
   const filtered = products
     .filter(p => {
+      if (activeCategory !== 'All') {
+        const cat = p.category || 'Other'
+        if (cat !== activeCategory) return false
+      }
       if (!search.trim()) return true
       const q = search.toLowerCase()
       return (
@@ -180,6 +188,21 @@ export default function ProductsScreen() {
         ))}
       </View>
 
+      {/* Category filter */}
+      {categories.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexShrink: 0 }} contentContainerStyle={styles.categoryRow}>
+          {categories.map(cat => (
+            <TouchableOpacity
+              key={cat}
+              style={[styles.categoryChip, activeCategory === cat && styles.categoryChipActive]}
+              onPress={() => setActiveCategory(cat)}
+            >
+              <Text style={[styles.categoryChipText, activeCategory === cat && styles.categoryChipTextActive]}>{cat}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
+
       {/* Alert bar */}
       {!loading && (outOfStock > 0 || lowStock > 0) && (
         <View style={styles.alertBar}>
@@ -269,6 +292,12 @@ const styles = StyleSheet.create({
   stockText: { fontSize: 12, fontWeight: '600' },
   discountBadge: { backgroundColor: '#FFF0F0', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 20 },
   discountText: { fontSize: 12, fontWeight: '600', color: '#FF3B30' },
+
+  categoryRow: { paddingHorizontal: 20, paddingBottom: 10, flexDirection: 'row' },
+  categoryChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, backgroundColor: '#FFFFFF', marginRight: 8, borderWidth: 1.5, borderColor: 'transparent' },
+  categoryChipActive: { backgroundColor: '#F3EEFF', borderColor: '#AF52DE' },
+  categoryChipText: { fontSize: 12, fontWeight: '600', color: '#8E8E93' },
+  categoryChipTextActive: { color: '#AF52DE' },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   loadingText: { color: '#8E8E93', fontSize: 14 },
