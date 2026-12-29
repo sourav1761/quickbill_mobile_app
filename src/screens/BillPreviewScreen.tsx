@@ -126,7 +126,7 @@ export default function BillPreviewScreen() {
       }
     }
 
-    const headerRow = buildItemRow('ITEM', 'MRP', 'QTY', 'PRICE')
+    const headerRow = buildItemRow('ITEM', 'MRP', 'QTY', s.rcpLabel || 'RCP')
     const itemLines = items.map(item => {
       const qty   = Number(item.quantity || 1)
       const mrpV  = (Number(item.mrp || 0) * qty).toFixed(0)
@@ -271,7 +271,7 @@ export default function BillPreviewScreen() {
             <Text style={[styles.colItem, styles.colHeader]}>ITEM</Text>
             {settings.showMrp && <Text style={[styles.colMrp, styles.colHeader]}>MRP</Text>}
             <Text style={[styles.colQty, styles.colHeader]}>QTY</Text>
-            <Text style={[styles.colRcp, styles.colHeader]}>RCP</Text>
+            <Text style={[styles.colRcp, styles.colHeader]}>{settings.rcpLabel || 'RCP'}</Text>
           </View>
 
           <DividerLine />

@@ -46,6 +46,7 @@ export interface ShopSettings {
   showMrp: boolean
   showDiscount: boolean
   billPrefix: string
+  rcpLabel: string        // column heading for selling price — e.g. "RCP" or "PRICE"
 }
 
 export const DEFAULT_SETTINGS: ShopSettings = {
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: ShopSettings = {
   showMrp: true,
   showDiscount: true,
   billPrefix: 'INV',
+  rcpLabel: 'RCP',
 }
 
 export async function loadShopSettings(): Promise<ShopSettings> {

@@ -636,6 +636,7 @@ export default function NewBillScreen() {
     const footer2     = s?.footerLine2 || 'Imitation Jewellery | Perfumes | Sarees'
     const footer3     = s?.footerLine3 || 'A Complete Family Store'
     const showDiscount = s?.showDiscount !== false
+    const rcpLabel     = s?.rcpLabel || 'RCP'
 
     const rows: (string | null)[] = [
       sep2,
@@ -651,7 +652,7 @@ export default function NewBillScreen() {
       lr('Time:', time),
       lr('Items:', String(totalItems)),
       sep,
-      buildItemRow('ITEM', 'MRP', 'QTY', 'PRICE'),
+      buildItemRow('ITEM', 'MRP', 'QTY', rcpLabel),
       sep,
       itemLines,
       sep,
@@ -728,8 +729,9 @@ export default function NewBillScreen() {
       const footer1     = s?.footerLine1 || "Kids Wear | Women's Wear | Men's Wear"
       const footer2     = s?.footerLine2 || 'Imitation Jewellery | Perfumes | Sarees'
       const footer3     = s?.footerLine3 || 'A Complete Family Store'
-      const showMrp     = s?.showMrp !== false
+      const showMrp      = s?.showMrp !== false
       const showDiscount = s?.showDiscount !== false
+      const rcpLabel     = s?.rcpLabel || 'RCP'
 
       if (shopSubName) builder.text(shopSubName, { align: 'center', bold: true })
       builder
@@ -752,7 +754,7 @@ export default function NewBillScreen() {
 
       // ── COLUMN HEADERS ──
       builder
-        .text(fmtRow('ITEM', showMrp ? 'MRP' : '', 'QTY', 'RCP'), { bold: true })
+        .text(fmtRow('ITEM', showMrp ? 'MRP' : '', 'QTY', rcpLabel), { bold: true })
         .divider()
 
       // ── ITEMS ──
@@ -1260,6 +1262,9 @@ export default function NewBillScreen() {
                     {design.settings.showDiscount && (
                       <View style={styles.designTag}><Text style={styles.designTagText}>Disc</Text></View>
                     )}
+                    <View style={[styles.designTag, { backgroundColor: '#E8F8EF' }]}>
+                      <Text style={[styles.designTagText, { color: '#30B566' }]}>{design.settings.rcpLabel || 'RCP'}</Text>
+                    </View>
                   </View>
                   <TouchableOpacity style={styles.designEditBtn} onPress={() => openEditDesign(design)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
                     <Ionicons name="pencil-outline" size={13} color="#8E8E93" />
@@ -1418,6 +1423,7 @@ export default function NewBillScreen() {
               { key: 'shopAddress', label: 'Address',        ph: 'Main Road, City' },
               { key: 'shopPhone',   label: 'Phone 1',        ph: '9926595595', kbType: 'phone-pad' },
               { key: 'shopPhone2',  label: 'Phone 2 (opt.)', ph: 'Second number', kbType: 'phone-pad' },
+              { key: 'rcpLabel',    label: 'Price Column Label', ph: 'RCP or PRICE' },
             ] as Array<{ key: keyof ShopSettings; label: string; ph: string; kbType?: string }>).map(f => (
               <View key={f.key} style={styles.designModalFieldRow}>
                 <Text style={styles.designModalFieldLabel}>{f.label}</Text>
