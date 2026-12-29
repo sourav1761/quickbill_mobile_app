@@ -608,25 +608,27 @@ export default function NewBillScreen() {
       const billNo = bill.billNumber || 'N/A'
       const totalQty = billItems.reduce((s, i) => s + Number(i.quantity || 1), 0)
 
-      // Column widths: ITEM(20) MRP(5) QTY(9) PRICE(14) = 48 chars
+      // Column widths for 80mm / 48-char line: ITEM(20) MRP(5) QTY(9) PRICE(14) = 48
       const ITEM_W = 20, MRP_W = 5, QTY_W = 9, PRICE_W = 14
       const fmtRow = (item: string, mrp: string, qty: string, price: string) => {
         const name = item.length > ITEM_W ? item.substring(0, ITEM_W - 2) + '..' : item
-        const qtyCentered = ' '.repeat(QTY_W - qty.length) + qty
+        const qtyCentered = ' '.repeat(Math.max(0, QTY_W - qty.length)) + qty
         return name.padEnd(ITEM_W) + mrp.padStart(MRP_W) + qtyCentered + price.padStart(PRICE_W)
       }
 
-      const builder = new ReceiptBuilder({ paperWidth: 58 })
+      const builder = new ReceiptBuilder({ paperWidth: 80 })
 
       // ── HEADER ──
+      // Reduced size: shop sub-name normal+bold, main name slightly larger via bold only
       builder
-        .text('JAY SHREE SETHJI', { align: 'center', size: 'large', bold: true })
-        .text('RAJSHREE COLLECTION', { align: 'center', size: 'large', bold: true })
+        .text('JAY SHREE SETHJI', { align: 'center', bold: true })
+        .text('RAJSHREE COLLECTION', { align: 'center', size: 'large', bold: false })
         .text('Main Road Rangwasa', { align: 'center' })
         .text('Phone: 9926595595', { align: 'center' })
         .divider()
 
       // ── BILL INFO ──
+      // 80mm = 48 chars per line; left col 24, right col 24
       builder
         .text(('Bill No: ' + billNo).padEnd(24) + ('Time: ' + timeStr).padStart(24))
         .text(('Date: ' + dateStr).padEnd(24) + ('Items: ' + totalQty).padStart(24))
@@ -650,7 +652,7 @@ export default function NewBillScreen() {
         builder.text('--')
       }
 
-      // ── TOTALS ──
+      // ── TOTALS ── (48-char lines for 80mm paper)
       builder
         .divider({ char: '=' })
         .text('Total:'.padEnd(36) + Number(bill.subtotal || 0).toFixed(2).padStart(12))
@@ -669,7 +671,7 @@ export default function NewBillScreen() {
         .text('Newborn Baby Items || Sarees || Suits', { align: 'center' })
         .divider()
         .text('A Complete Family Store', { align: 'center' })
-        .spacer(3)
+        .spacer(6)
         .cut()
 
       await btPrint(builder.build())
