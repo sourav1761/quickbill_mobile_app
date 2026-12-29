@@ -1,0 +1,14 @@
+diff --git a/node_modules/react-native-bluetooth-classic/android/build.gradle b/node_modules/react-native-bluetooth-classic/android/build.gradle
+index 0daf907..2239423 100644
+--- a/node_modules/react-native-bluetooth-classic/android/build.gradle
++++ b/node_modules/react-native-bluetooth-classic/android/build.gradle
+@@ -16,6 +16,9 @@ def getExtOrDefault(name, fallback) {
+ }
+ 
+ android {
++        buildFeatures {
++        buildConfig true
++    }
+     // Check AGP version for backward compatibility w/react-native versions still on gradle plugin 6
+     // it looks like this causes issues between 7 and 8, so for the time being 
+     def agpVersion = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION    
