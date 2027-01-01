@@ -26,6 +26,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  AppState,
 } from 'react-native'
 
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -69,6 +70,7 @@ const STORAGE_KEYS = {
   PRODUCTS_UPDATED_AT: 'billing_products_updated_at',
   LAST_BILL: 'billing_last_bill',
   CART_ITEMS: 'billing_cart_items',
+  SAVED_PRINTER: 'billing_saved_printer', // { address, name }
 }
 
 const AUTO_PRINTER_ADDRESS = '10:23:81:B5:F8:DD'
@@ -246,6 +248,33 @@ export default function NewBillScreen() {
     flushBillQueue()
       .then(async () => { setBackendOk(true); setPendingCount(await getPendingCount()) })
       .catch(() => {})
+
+    // Auto-retry every 60 seconds while app is open — catches server coming back online
+    const retryInterval = setInterval(() => {
+      flushBillQueue()
+        .then(async () => { setBackendOk(true); await refreshPendingCount() })
+        .catch(() => {})
+    }, 60_000)
+
+    // Auto-reconnect printer every 30 seconds if disconnected
+    const printerInterval = setInterval(() => {
+      if (!btIsConnected()) {
+        autoConnectPrinter(true) // silent = true, no toast on background reconnect
+      }
+    }, 30_000)
+
+    // When user comes back to app (from background) — try reconnect immediately
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active' && !btIsConnected()) {
+        autoConnectPrinter(true)
+      }
+    })
+
+    return () => {
+      clearInterval(retryInterval)
+      clearInterval(printerInterval)
+      appStateSub.remove()
+    }
   }, [])
 
   // BT warning: show 2.5 s after mount if not connected and not dismissed
@@ -262,16 +291,37 @@ export default function NewBillScreen() {
   const refreshPendingCount = async () => setPendingCount(await getPendingCount())
 
   // ─── Auto-connect printer ──────────────────────────────────────────────────
+  // On first connect: saves printer address+name to AsyncStorage permanently.
+  // On every reconnect attempt: reads saved printer and tries silently.
 
-  const autoConnectPrinter = async () => {
+  const autoConnectPrinter = async (silent = false) => {
     try {
       const ready = await ensureReady()
       if (!ready.ready) return
-      await btConnect(AUTO_PRINTER_ADDRESS)
-      connectedAddressRef.current = AUTO_PRINTER_ADDRESS
-      setConnectedPrinterName(AUTO_PRINTER_NAME)
+
+      // Read saved printer from storage, fall back to hardcoded default
+      let address = AUTO_PRINTER_ADDRESS
+      let name = AUTO_PRINTER_NAME
+      try {
+        const saved = await AsyncStorage.getItem(STORAGE_KEYS.SAVED_PRINTER)
+        if (saved) {
+          const parsed = JSON.parse(saved)
+          if (parsed?.address) { address = parsed.address; name = parsed.name || address }
+        }
+      } catch {}
+
+      // Check if printer is in range by scanning bonded devices
+      const bonded = await getBondedDevices()
+      const inRange = bonded.some(d => d.address === address)
+      if (!inRange) return // printer not nearby — do nothing
+
+      await btConnect(address)
+      connectedAddressRef.current = address
+      setConnectedPrinterName(name)
       setBtWarnDismissed(false)
-      Toast.show({ type: 'success', text1: '🖨️ Printer connected', text2: AUTO_PRINTER_NAME })
+      if (!silent) {
+        Toast.show({ type: 'success', text1: '🖨️ Printer connected', text2: name })
+      }
     } catch {
       connectedAddressRef.current = null
       setConnectedPrinterName(null)
@@ -907,6 +957,11 @@ export default function NewBillScreen() {
       connectedAddressRef.current = device.address
       setConnectedPrinterName(device.name || device.address)
       setBtWarnDismissed(false)
+      // Save this printer so auto-reconnect uses it from now on
+      await AsyncStorage.setItem(
+        STORAGE_KEYS.SAVED_PRINTER,
+        JSON.stringify({ address: device.address, name: device.name || device.address }),
+      )
       setPrinterModalVisible(false)
       Toast.show({ type: 'success', text1: 'Printer Connected!', text2: device.name || device.address })
     } catch (err: any) {
